@@ -1,4 +1,4 @@
-﻿"""In-memory session management for CareSim AI."""
+﻿"""Persistent session management for CareSim AI."""
 
 from datetime import datetime, timezone
 from threading import RLock
@@ -10,6 +10,11 @@ from app.schemas import (
     MessageRole,
     SessionStatus,
     TrainingSession,
+)
+from app.session_storage import (
+    SessionStorage,
+    MemorySessionStorage,
+    create_session_storage,
 )
 
 
@@ -23,8 +28,13 @@ class SessionStateError(RuntimeError):
 
 class SessionManager:
 
-    def __init__(self):
-        self._sessions: dict[str, TrainingSession] = {}
+    def __init__(self, storage: SessionStorage | None = None):
+        self.storage = (
+            storage
+            if storage is not None
+            else MemorySessionStorage()
+        )
+
         self._lock = RLock()
 
     def _now(self):
@@ -37,22 +47,9 @@ class SessionManager:
 
         return elapsed >= settings.session_ttl_seconds
 
-    def cleanup_expired(self) -> int:
-        with self._lock:
-            expired = [
-                session_id
-                for session_id, session in self._sessions.items()
-                if self._is_expired(session)
-            ]
-
-            for session_id in expired:
-                del self._sessions[session_id]
-
-            return len(expired)
-
     def create_session(self) -> TrainingSession:
+
         with self._lock:
-            self.cleanup_expired()
 
             session = TrainingSession()
 
@@ -63,32 +60,74 @@ class SessionManager:
                 )
             )
 
-            self._sessions[session.session_id] = session
+            self.storage.save(session)
 
             return session
 
-    def get_session(self, session_id: str) -> TrainingSession:
+    def get_session(
+        self,
+        session_id: str,
+    ) -> TrainingSession:
+
         with self._lock:
-            session = self._sessions.get(session_id)
+
+            session = self.storage.get(session_id)
 
             if session is None:
-                raise SessionNotFoundError("Session not found.")
+                raise SessionNotFoundError(
+                    "Session not found."
+                )
 
             if self._is_expired(session):
-                del self._sessions[session_id]
-                raise SessionNotFoundError("Session expired.")
+
+                self.storage.delete(session_id)
+
+                raise SessionNotFoundError(
+                    "Session expired."
+                )
 
             return session
 
-    def ensure_active(self, session_id: str):
+    def save_session(
+        self,
+        session: TrainingSession,
+    ) -> TrainingSession:
+
         with self._lock:
+
+            current = self.get_session(
+                session.session_id
+            )
+
+            if current.status != session.status:
+                raise SessionStateError(
+                    "Session status has changed."
+                )
+
+            session.updated_at = self._now()
+
+            self.storage.save(session)
+
+            return session
+
+    def ensure_active(
+        self,
+        session_id: str,
+    ) -> TrainingSession:
+
+        with self._lock:
+
             session = self.get_session(session_id)
 
             if session.status != SessionStatus.ACTIVE:
-                raise SessionStateError("Session is not active.")
+                raise SessionStateError(
+                    "Session is not active."
+                )
 
             if session.turn_count >= settings.max_session_turns:
-                raise SessionStateError("Session turn limit reached.")
+                raise SessionStateError(
+                    "Session turn limit reached."
+                )
 
             return session
 
@@ -99,19 +138,27 @@ class SessionManager:
         margaret_reply: str,
         input_tokens: int = 0,
         output_tokens: int = 0,
+        resident_state=None,
     ) -> TrainingSession:
 
         with self._lock:
+
             session = self.ensure_active(session_id)
 
             if not student_message.strip():
-                raise ValueError("Student message cannot be empty.")
+                raise ValueError(
+                    "Student message cannot be empty."
+                )
 
             if len(student_message) > settings.max_message_length:
-                raise ValueError("Student message is too long.")
+                raise ValueError(
+                    "Student message is too long."
+                )
 
             if input_tokens < 0 or output_tokens < 0:
-                raise ValueError("Token counts cannot be negative.")
+                raise ValueError(
+                    "Token counts cannot be negative."
+                )
 
             student = ConversationMessage(
                 role=MessageRole.STUDENT,
@@ -123,12 +170,21 @@ class SessionManager:
                 content=margaret_reply.strip(),
             )
 
-            session.history.extend([student, margaret])
+            session.history.extend(
+                [student, margaret]
+            )
 
             session.turn_count += 1
+
             session.token_usage.input_tokens += input_tokens
             session.token_usage.output_tokens += output_tokens
+
+            if resident_state is not None:
+                session.resident_state = resident_state
+
             session.updated_at = self._now()
+
+            self.storage.save(session)
 
             return session
 
@@ -138,6 +194,7 @@ class SessionManager:
     ) -> list[dict[str, str]]:
 
         with self._lock:
+
             session = self.get_session(session_id)
 
             role_mapping = {
@@ -154,30 +211,65 @@ class SessionManager:
                 if message.role in role_mapping
             ]
 
-    def pause_session(self, session_id: str):
+    def pause_session(
+        self,
+        session_id: str,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+    ) -> TrainingSession:
+
         with self._lock:
+
             session = self.get_session(session_id)
 
             if session.status == SessionStatus.COMPLETED:
-                raise SessionStateError("Session already completed.")
+                raise SessionStateError(
+                    "Session already completed."
+                )
 
             session.status = SessionStatus.PAUSED
+
+            session.token_usage.input_tokens += input_tokens
+            session.token_usage.output_tokens += output_tokens
+
             session.updated_at = self._now()
+
+            self.storage.save(session)
 
             return session
 
-    def complete_session(self, session_id: str):
+    def complete_session(
+        self,
+        session_id: str,
+    ) -> TrainingSession:
+
         with self._lock:
+
             session = self.get_session(session_id)
 
+            if session.status == SessionStatus.PAUSED:
+                raise SessionStateError(
+                    "Paused sessions cannot be completed."
+                )
+
             session.status = SessionStatus.COMPLETED
+
             session.updated_at = self._now()
+
+            self.storage.save(session)
 
             return session
 
-    def delete_session(self, session_id: str) -> bool:
+    def delete_session(
+        self,
+        session_id: str,
+    ) -> bool:
+
         with self._lock:
-            return self._sessions.pop(session_id, None) is not None
+
+            return self.storage.delete(session_id)
 
 
-session_manager = SessionManager()
+session_manager = SessionManager(
+    storage=create_session_storage()
+)

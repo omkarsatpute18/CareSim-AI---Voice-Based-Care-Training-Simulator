@@ -12,6 +12,7 @@ from app.feedback_engine import (
 
 from app.llm_client import LLMResult, LLMError
 from app.session_manager import SessionManager
+from app.schemas import SessionStatus
 
 
 class TestFeedbackEngine(unittest.TestCase):
@@ -19,18 +20,22 @@ class TestFeedbackEngine(unittest.TestCase):
     def setUp(self):
 
         self.manager = SessionManager()
-        self.session = self.manager.create_session()
 
         self.client = Mock()
-        self.engine = FeedbackEngine(self.client)
+
+        self.engine = FeedbackEngine(
+            client=self.client
+        )
+
+        self.session = self.manager.create_session()
 
         self.manager.record_turn(
             self.session.session_id,
-            "Would you prefer to wait until later?",
+            "Would you prefer to wait?",
             "Yes, I would prefer that.",
         )
 
-        self.manager.complete_session(
+        self.session = self.manager.complete_session(
             self.session.session_id
         )
 
@@ -71,7 +76,16 @@ class TestFeedbackEngine(unittest.TestCase):
 
     def test_valid_feedback(self):
 
-        result = self.engine.generate(self.session)
+        session = self.manager.get_session(
+            self.session.session_id
+        )
+
+        self.assertEqual(
+            session.status,
+            SessionStatus.COMPLETED,
+        )
+
+        result = self.engine.generate(session)
 
         self.assertEqual(result.communication.score, 4)
         self.assertEqual(result.consent.score, 5)
@@ -79,8 +93,12 @@ class TestFeedbackEngine(unittest.TestCase):
 
     def test_transcript_generation(self):
 
+        session = self.manager.get_session(
+            self.session.session_id
+        )
+
         transcript = self.engine.build_transcript(
-            self.session
+            session
         )
 
         self.assertEqual(len(transcript), 3)
@@ -92,10 +110,14 @@ class TestFeedbackEngine(unittest.TestCase):
 
     def test_token_tracking(self):
 
-        self.engine.generate(self.session)
+        session = self.manager.get_session(
+            self.session.session_id
+        )
+
+        self.engine.generate(session)
 
         self.assertEqual(
-            self.session.token_usage.total_tokens,
+            session.token_usage.total_tokens,
             700,
         )
 
@@ -111,6 +133,8 @@ class TestFeedbackEngine(unittest.TestCase):
 
             self.engine.generate(self.session)
 
+        self.client.generate.assert_called_once()
+
     def test_invalid_score(self):
 
         self.valid_feedback["communication"]["score"] = 10
@@ -120,6 +144,8 @@ class TestFeedbackEngine(unittest.TestCase):
         with self.assertRaises(FeedbackError):
 
             self.engine.generate(self.session)
+
+        self.client.generate.assert_called_once()
 
     def test_missing_category(self):
 
@@ -131,13 +157,22 @@ class TestFeedbackEngine(unittest.TestCase):
 
             self.engine.generate(self.session)
 
+        self.client.generate.assert_called_once()
+
     def test_empty_session(self):
 
         session = self.manager.create_session()
 
-        self.manager.complete_session(
+        session = self.manager.complete_session(
             session.session_id
         )
+
+        self.assertEqual(
+            session.status,
+            SessionStatus.COMPLETED,
+        )
+
+        self.assertEqual(session.turn_count, 0)
 
         with self.assertRaises(FeedbackError):
 
@@ -149,6 +184,17 @@ class TestFeedbackEngine(unittest.TestCase):
 
         session = self.manager.create_session()
 
+        session = self.manager.record_turn(
+            session.session_id,
+            "Good morning, Margaret.",
+            "Good morning.",
+        )
+
+        self.assertEqual(
+            session.status,
+            SessionStatus.ACTIVE,
+        )
+
         with self.assertRaises(FeedbackError):
 
             self.engine.generate(session)
@@ -159,8 +205,19 @@ class TestFeedbackEngine(unittest.TestCase):
 
         session = self.manager.create_session()
 
-        self.manager.pause_session(
+        session = self.manager.record_turn(
+            session.session_id,
+            "Would you prefer to wait?",
+            "Yes, please.",
+        )
+
+        session = self.manager.pause_session(
             session.session_id
+        )
+
+        self.assertEqual(
+            session.status,
+            SessionStatus.PAUSED,
         )
 
         with self.assertRaises(FeedbackError):
@@ -179,9 +236,15 @@ class TestFeedbackEngine(unittest.TestCase):
 
             self.engine.generate(self.session)
 
+        self.client.generate.assert_called_once()
+
     def test_disclaimer(self):
 
-        result = self.engine.generate(self.session)
+        session = self.manager.get_session(
+            self.session.session_id
+        )
+
+        result = self.engine.generate(session)
 
         self.assertIn(
             "Not a clinical competency assessment",

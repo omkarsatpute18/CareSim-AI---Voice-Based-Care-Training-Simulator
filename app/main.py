@@ -217,6 +217,7 @@ def end_session(session_id: str):
             session.feedback = feedback_engine.generate(
                 session
             )
+            session_manager.save_session(session)
 
         except FeedbackError as exc:
 
@@ -251,7 +252,7 @@ def stop_session(session_id: str):
                 detail="The session has already ended.",
             )
 
-        session_manager.pause_session(session_id)
+        session = session_manager.pause_session(session_id)
 
         return {
             **session_payload(session),
