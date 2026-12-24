@@ -1,4 +1,4 @@
-﻿"""Groq LLM integration for CareSim AI."""
+﻿"""Groq language model integration for CareSim AI."""
 
 from dataclasses import dataclass
 
@@ -8,7 +8,7 @@ from app.config import settings
 
 
 class LLMError(RuntimeError):
-    """Raised when the language model request fails."""
+    """Raised when language model generation fails."""
 
 
 @dataclass
@@ -19,7 +19,9 @@ class LLMResult:
 
 
 class LLMClient:
+
     def __init__(self):
+
         settings.validate()
 
         self.client = Groq(
@@ -35,40 +37,67 @@ class LLMClient:
         max_tokens: int | None = None,
     ) -> LLMResult:
 
+        token_limit = (
+            settings.max_response_tokens
+            if max_tokens is None
+            else max_tokens
+        )
+
+        total_input_tokens = 0
+        total_output_tokens = 0
+
         try:
-            response = self.client.chat.completions.create(
-                model=settings.model_name,
-                messages=messages,
-                temperature=(
-                    settings.temperature
-                    if temperature is None
-                    else temperature
-                ),
-                max_completion_tokens=(
-                    settings.max_response_tokens
-                    if max_tokens is None
-                    else max_tokens
-                ),
-            )
 
-            if not response.choices:
-                raise LLMError("The model returned no choices.")
+            for attempt in range(2):
 
-            content = response.choices[0].message.content
+                request = {
+                    "model": settings.model_name,
+                    "messages": messages,
+                    "temperature": (
+                        settings.temperature
+                        if temperature is None
+                        else temperature
+                    ),
+                    "max_completion_tokens": token_limit,
+                }
 
-            if not content or not content.strip():
-                raise LLMError("The model returned an empty response.")
+                if "gpt-oss" in settings.model_name:
+                    request["reasoning_effort"] = "low"
 
-            usage = response.usage
+                response = self.client.chat.completions.create(
+                    **request
+                )
 
-            return LLMResult(
-                content=content.strip(),
-                input_tokens=(
-                    usage.prompt_tokens if usage else 0
-                ),
-                output_tokens=(
-                    usage.completion_tokens if usage else 0
-                ),
+                usage = response.usage
+
+                if usage:
+                    total_input_tokens += usage.prompt_tokens or 0
+                    total_output_tokens += usage.completion_tokens or 0
+
+                if not response.choices:
+                    raise LLMError(
+                        "The model returned no choices."
+                    )
+
+                choice = response.choices[0]
+
+                content = choice.message.content or ""
+
+                if content.strip() and choice.finish_reason != "length":
+
+                    return LLMResult(
+                        content=content.strip(),
+                        input_tokens=total_input_tokens,
+                        output_tokens=total_output_tokens,
+                    )
+
+                if attempt == 0:
+                    token_limit = max(token_limit * 2, 2048)
+
+            raise LLMError(
+                "The model returned an empty or incomplete "
+                f"response after retry. "
+                f"Finish reason: {choice.finish_reason}"
             )
 
         except LLMError:
@@ -76,12 +105,14 @@ class LLMClient:
 
         except Exception as exc:
             raise LLMError(
-                f"Language model request failed: "
+                "Language model request failed: "
                 f"{type(exc).__name__}"
             ) from exc
 
     def verify_model(self) -> bool:
+
         try:
+
             models = self.client.models.list()
 
             return any(
@@ -90,6 +121,7 @@ class LLMClient:
             )
 
         except Exception as exc:
+
             raise LLMError(
                 "Unable to verify model availability."
             ) from exc

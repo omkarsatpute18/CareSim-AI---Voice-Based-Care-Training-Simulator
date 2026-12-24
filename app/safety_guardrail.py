@@ -96,7 +96,7 @@ class SafetyGuardrail:
                     },
                 ],
                 temperature=0,
-                max_tokens=512,
+                max_tokens=1024,
             )
 
             if usage is not None:
