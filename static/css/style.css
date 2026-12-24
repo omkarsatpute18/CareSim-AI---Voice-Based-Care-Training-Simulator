@@ -693,3 +693,19 @@ textarea::placeholder {
         transition: none !important;
     }
 }
+
+img.resident-avatar {
+    width: 112px;
+    height: 112px;
+    object-fit: cover;
+    object-position: center 35%;
+    border: 3px solid #e3e9df;
+}
+
+img.welcome-symbol {
+    width: 96px;
+    height: 96px;
+    object-fit: cover;
+    object-position: center 35%;
+    border: 3px solid #e3e9df;
+}
