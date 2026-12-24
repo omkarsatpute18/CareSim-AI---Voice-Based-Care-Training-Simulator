@@ -31,7 +31,7 @@ class Settings:
 
     request_timeout: float = 30.0
 
-    max_response_tokens: int = 512
+    max_response_tokens: int = 2048
 
     temperature: float = 0.4
 
