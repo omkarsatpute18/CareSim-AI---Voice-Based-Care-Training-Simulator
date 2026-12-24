@@ -33,7 +33,7 @@ class Settings:
 
     max_response_tokens: int = 2048
 
-    temperature: float = 0.4
+    temperature: float = 0.2
 
     def validate(self) -> None:
         if not self.groq_api_key.strip():
