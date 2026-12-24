@@ -52,8 +52,12 @@ def main():
     print("Total tokens:", session.token_usage.total_tokens)
 
     assert session.turn_count == len(messages), (
-        "Live conversation did not complete all planned turns."
-    )
+    "Live conversation did not complete all planned turns."
+)
+
+    assert "blue towel" in replies[2].lower(), (
+    "Margaret did not recall the promised blue towel."
+)
 
     assert "blue towel" in replies[2].lower(), (
         "Margaret did not recall the promised blue towel."
