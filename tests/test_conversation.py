@@ -53,9 +53,16 @@ class TestConversationEngine(unittest.TestCase):
             "Would you like a warm towel?"
         )
 
-        self.assertEqual(response.speaker, MessageRole.MARGARET)
+        self.assertEqual(
+            response.speaker,
+            MessageRole.MARGARET,
+        )
+
         self.assertFalse(response.safety_triggered)
-        self.assertEqual(self.session.turn_count, 1)
+
+        session = self.manager.get_session(self.sid)
+
+        self.assertEqual(session.turn_count, 1)
 
     def test_memory_passed_to_model(self):
 
@@ -85,8 +92,10 @@ class TestConversationEngine(unittest.TestCase):
             "Take your time."
         )
 
+        session = self.manager.get_session(self.sid)
+
         self.assertEqual(
-            self.session.resident_state.trust,
+            session.resident_state.trust,
             60,
         )
 
@@ -97,10 +106,15 @@ class TestConversationEngine(unittest.TestCase):
             "You have no choice."
         )
 
-        self.assertIn("respect my decision", response.reply)
+        self.assertIn(
+            "respect my decision",
+            response.reply,
+        )
+
+        session = self.manager.get_session(self.sid)
 
         self.assertEqual(
-            self.session.resident_state.trust,
+            session.resident_state.trust,
             30,
         )
 
@@ -119,8 +133,25 @@ class TestConversationEngine(unittest.TestCase):
         )
 
         self.assertTrue(response.safety_triggered)
-        self.assertEqual(response.speaker, MessageRole.SYSTEM)
-        self.assertEqual(response.status, SessionStatus.PAUSED)
+
+        self.assertEqual(
+            response.speaker,
+            MessageRole.SYSTEM,
+        )
+
+        self.assertEqual(
+            response.status,
+            SessionStatus.PAUSED,
+        )
+
+        session = self.manager.get_session(self.sid)
+
+        self.assertEqual(
+            session.status,
+            SessionStatus.PAUSED,
+        )
+
+        self.assertEqual(session.turn_count, 0)
 
         self.client.generate.assert_not_called()
 
@@ -129,23 +160,34 @@ class TestConversationEngine(unittest.TestCase):
         self.manager.pause_session(self.sid)
 
         with self.assertRaises(SessionStateError):
-            self.engine.chat(self.sid, "Continue.")
+            self.engine.chat(
+                self.sid,
+                "Continue.",
+            )
 
     def test_completed_session_rejects_messages(self):
 
         self.engine.end_session(self.sid)
 
         with self.assertRaises(SessionStateError):
-            self.engine.chat(self.sid, "Good morning.")
+            self.engine.chat(
+                self.sid,
+                "Good morning.",
+            )
 
     def test_empty_message_rejected(self):
 
         with self.assertRaises(ValueError):
-            self.engine.chat(self.sid, "   ")
+            self.engine.chat(
+                self.sid,
+                "   ",
+            )
 
     def test_reset_session(self):
 
-        new_session = self.engine.reset_session(self.sid)
+        new_session = self.engine.reset_session(
+            self.sid
+        )
 
         self.assertNotEqual(
             self.sid,
@@ -167,8 +209,14 @@ class TestConversationEngine(unittest.TestCase):
                 "Take your time."
             )
 
-        self.assertEqual(self.session.turn_count, 0)
-        self.assertEqual(self.session.resident_state.trust, 50)
+        session = self.manager.get_session(self.sid)
+
+        self.assertEqual(session.turn_count, 0)
+
+        self.assertEqual(
+            session.resident_state.trust,
+            50,
+        )
 
 
 if __name__ == "__main__":

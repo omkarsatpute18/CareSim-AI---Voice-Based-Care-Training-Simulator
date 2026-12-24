@@ -2,6 +2,7 @@
 
 import unittest
 from datetime import timedelta
+from unittest.mock import patch
 
 from app.config import settings
 from app.schemas import SessionStatus
@@ -21,10 +22,16 @@ class TestSessionMemory(unittest.TestCase):
 
     def test_unique_sessions(self):
         second = self.manager.create_session()
-        self.assertNotEqual(self.sid, second.session_id)
+
+        self.assertNotEqual(
+            self.sid,
+            second.session_id,
+        )
 
     def test_initial_greeting(self):
-        self.assertEqual(len(self.session.history), 1)
+        session = self.manager.get_session(self.sid)
+
+        self.assertEqual(len(session.history), 1)
 
     def test_conversation_memory(self):
         self.manager.record_turn(
@@ -48,7 +55,11 @@ class TestSessionMemory(unittest.TestCase):
             "Yes, please.",
         )
 
-        self.assertEqual(len(second.history), 1)
+        stored_second = self.manager.get_session(
+            second.session_id
+        )
+
+        self.assertEqual(len(stored_second.history), 1)
 
     def test_token_tracking(self):
         self.manager.record_turn(
@@ -59,16 +70,20 @@ class TestSessionMemory(unittest.TestCase):
             output_tokens=282,
         )
 
+        session = self.manager.get_session(self.sid)
+
         self.assertEqual(
-            self.session.token_usage.total_tokens,
+            session.token_usage.total_tokens,
             732,
         )
 
     def test_pause_session(self):
         self.manager.pause_session(self.sid)
 
+        session = self.manager.get_session(self.sid)
+
         self.assertEqual(
-            self.session.status,
+            session.status,
             SessionStatus.PAUSED,
         )
 
@@ -78,8 +93,10 @@ class TestSessionMemory(unittest.TestCase):
     def test_complete_session(self):
         self.manager.complete_session(self.sid)
 
+        session = self.manager.get_session(self.sid)
+
         self.assertEqual(
-            self.session.status,
+            session.status,
             SessionStatus.COMPLETED,
         )
 
@@ -95,18 +112,40 @@ class TestSessionMemory(unittest.TestCase):
             self.manager.get_session(self.sid)
 
     def test_expired_session(self):
-        self.session.updated_at -= timedelta(
-            seconds=settings.session_ttl_seconds + 1
+        future_time = (
+            self.session.updated_at
+            + timedelta(
+                seconds=settings.session_ttl_seconds + 1
+            )
         )
 
-        with self.assertRaises(SessionNotFoundError):
-            self.manager.get_session(self.sid)
+        with patch.object(
+            self.manager,
+            "_now",
+            return_value=future_time,
+        ):
+            with self.assertRaises(SessionNotFoundError):
+                self.manager.get_session(self.sid)
 
     def test_turn_limit(self):
-        self.session.turn_count = settings.max_session_turns
+        with patch(
+            "app.session_manager.settings"
+        ) as mock_settings:
 
-        with self.assertRaises(SessionStateError):
-            self.manager.ensure_active(self.sid)
+            mock_settings.session_ttl_seconds = (
+                settings.session_ttl_seconds
+            )
+            mock_settings.max_session_turns = 1
+            mock_settings.max_message_length = 2000
+
+            self.manager.record_turn(
+                self.sid,
+                "Good morning.",
+                "Good morning.",
+            )
+
+            with self.assertRaises(SessionStateError):
+                self.manager.ensure_active(self.sid)
 
 
 if __name__ == "__main__":

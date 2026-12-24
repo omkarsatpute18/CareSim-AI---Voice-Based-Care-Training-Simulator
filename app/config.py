@@ -34,6 +34,28 @@ class Settings:
     max_response_tokens: int = 2048
 
     temperature: float = 0.2
+    session_storage: str = os.getenv(
+        "SESSION_STORAGE", "memory"
+    ).strip().lower()
+
+    redis_rest_url: str = os.getenv(
+        "UPSTASH_REDIS_REST_URL", ""
+    )
+
+    redis_rest_token: str = os.getenv(
+        "UPSTASH_REDIS_REST_TOKEN", ""
+    )
+
+    def validate_storage(self) -> None:
+        if self.session_storage not in {"memory", "redis"}:
+            raise ValueError("Unsupported session storage.")
+
+        if self.session_storage == "redis":
+            if not self.redis_rest_url.strip():
+                raise ValueError("Redis URL is missing.")
+
+            if not self.redis_rest_token.strip():
+                raise ValueError("Redis token is missing.")
 
     def validate(self) -> None:
         if not self.groq_api_key.strip():
