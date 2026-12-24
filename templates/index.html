@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <meta name="description"
+          content="CareSim AI educational care-training simulator.">
+
+    <title>CareSim AI | Training Workspace</title>
+
+    <link rel="stylesheet"
+          href="/static/css/style.css">
+
+    <script src="/static/js/voice.js" defer></script>
+    <script src="/static/js/app.js" defer></script>
+</head>
+
+<body>
+
+<header class="site-header">
+    <div class="header-inner">
+
+        <a class="brand" href="/">
+            <span class="brand-mark">C</span>
+
+            <span>
+                <strong>CareSim AI</strong>
+                <small>Clinical communication practice</small>
+            </span>
+        </a>
+
+        <span class="workspace-label">
+            Training workspace
+        </span>
+
+    </div>
+</header>
+
+<main class="workspace">
+
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+        Training / Resident care / Scenario 01
+    </nav>
+
+    <section class="page-heading">
+        <div>
+            <p class="eyebrow">PERSONAL CARE SCENARIO</p>
+
+            <h1>Supporting personal care</h1>
+
+            <p class="page-description">
+                Practise a respectful conversation with a
+                resident who is reluctant to shower.
+            </p>
+        </div>
+
+        <span class="scenario-label">
+            Practice session
+        </span>
+    </section>
+
+    <div class="training-layout">
+
+        <aside class="resident-panel">
+
+            <section class="panel resident-profile">
+
+                <img
+    class="resident-avatar"
+    src="/static/images/margaret.png"
+    alt="Portrait of Margaret, the fictional resident"
+>
+
+                <p class="eyebrow">YOUR RESIDENT</p>
+
+                <h2>Margaret</h2>
+
+                <p class="muted">
+                    82 years old · Fictional resident
+                </p>
+
+                <hr>
+
+                <h3>Resident background</h3>
+
+                <p>
+                    Margaret experiences mild memory loss.
+                    She values familiar routines, privacy
+                    and independence.
+                </p>
+
+                <p>
+                    Today, she is reluctant to shower
+                    because she feels uncomfortable
+                    and worried about the cold.
+                </p>
+
+            </section>
+
+            <section class="panel objectives-panel">
+
+                <h3>Learning objectives</h3>
+
+                <ul class="objectives">
+                    <li>Listen with empathy and patience.</li>
+                    <li>Ask permission before providing care.</li>
+                    <li>Offer meaningful choices.</li>
+                    <li>Respect refusal and independence.</li>
+                    <li>Maintain privacy and dignity.</li>
+                </ul>
+
+            </section>
+
+            <section class="training-note">
+
+                <strong>Remember</strong>
+
+                <p>
+                    A successful conversation does not
+                    require Margaret to agree to a shower.
+                    Respecting her decision is a valid outcome.
+                </p>
+
+            </section>
+
+        </aside>
+
+        <section class="panel conversation-panel"
+                 aria-labelledby="conversation-title">
+
+            <div class="conversation-header">
+
+                <div>
+                    <h2 id="conversation-title">
+                        Conversation
+                    </h2>
+
+                    <p class="muted">
+                        Speak naturally, as you would
+                        during a care interaction.
+                    </p>
+                </div>
+
+                <div id="session-status"
+                     class="session-status"
+                     data-state="idle">
+
+                    <span class="status-dot"></span>
+
+                    <span id="status-text">
+                        Not started
+                    </span>
+
+                </div>
+
+            </div>
+
+            <div id="notice"
+                 class="notice"
+                 role="status"
+                 hidden>
+            </div>
+
+            <div id="conversation-log"
+                 class="conversation-log"
+                 role="log"
+                 aria-live="polite"
+                 aria-relevant="additions">
+
+                <div id="welcome-screen"
+                     class="welcome-screen">
+
+                    <div class="welcome-symbol"
+                         aria-hidden="true">
+                        M
+                    </div>
+
+                    <h3>Ready to meet Margaret?</h3>
+
+                    <p>
+                        Start your practice session when
+                        you are ready. You can speak using
+                        your microphone or type a message.
+                    </p>
+
+                    <button id="start-button"
+                            class="button primary"
+                            type="button">
+                        Start conversation
+                    </button>
+
+                    <small>
+                        You can stop the exercise at any time.
+                    </small>
+
+                </div>
+
+            </div>
+
+            <div class="conversation-controls">
+
+                <div class="voice-toolbar">
+
+                    <button id="mic-button"
+                            class="mic-button"
+                            type="button"
+                            aria-label="Start voice input"
+                            aria-pressed="false"
+                            disabled>
+
+                        <svg width="23"
+                             height="23"
+                             viewBox="0 0 24 24"
+                             fill="none"
+                             stroke="currentColor"
+                             stroke-width="1.8"
+                             stroke-linecap="round"
+                             stroke-linejoin="round"
+                             aria-hidden="true">
+
+                            <rect x="9" y="2"
+                                  width="6" height="12"
+                                  rx="3"/>
+
+                            <path d="M5 10v2a7 7 0 0 0 14 0v-2"/>
+                            <path d="M12 19v3"/>
+                            <path d="M8 22h8"/>
+
+                        </svg>
+
+                    </button>
+
+                    <div class="voice-description">
+                        <strong id="voice-title">
+                            Speak to Margaret
+                        </strong>
+
+                        <small id="voice-status">
+                            Start a session to use voice input.
+                        </small>
+                    </div>
+
+                    <label class="voice-toggle">
+                        <input id="voice-output"
+                               type="checkbox"
+                               checked>
+
+                        Read replies aloud
+                    </label>
+
+                </div>
+
+                <form id="message-form"
+                      class="message-form">
+
+                    <label for="message-input"
+                           class="sr-only">
+                        Your message
+                    </label>
+
+                    <textarea id="message-input"
+                              rows="2"
+                              maxlength="2000"
+                              placeholder="Or type your message here..."
+                              disabled></textarea>
+
+                    <button id="send-button"
+                            class="button primary"
+                            type="submit"
+                            disabled>
+                        Send
+                    </button>
+
+                </form>
+
+                <p class="input-hint">
+                    Use fictional training information only.
+                    Do not enter real resident or patient data.
+                </p>
+
+            </div>
+
+            <div class="session-footer">
+
+                <span id="turn-counter"
+                      class="muted">
+                    Turn 0 of 30
+                </span>
+
+                <div class="session-actions">
+
+                    <button id="reset-button"
+                            class="button secondary"
+                            type="button"
+                            disabled>
+                        Reset
+                    </button>
+
+                    <button id="stop-button"
+                            class="button stop"
+                            type="button"
+                            disabled>
+                        Stop training
+                    </button>
+
+                    <button id="end-button"
+                            class="button primary"
+                            type="button"
+                            disabled>
+                        End &amp; review
+                    </button>
+
+                </div>
+
+            </div>
+
+        </section>
+
+    </div>
+
+    <section id="feedback-section"
+             class="panel feedback-section"
+             aria-labelledby="feedback-title"
+             hidden>
+
+        <div class="feedback-heading">
+
+            <p class="eyebrow">SESSION REVIEW</p>
+
+            <h2 id="feedback-title">
+                Your communication feedback
+            </h2>
+
+            <p class="muted">
+                Reflect on your interaction and identify
+                opportunities for improvement.
+            </p>
+
+        </div>
+
+        <div id="feedback-categories"
+             class="feedback-grid">
+        </div>
+
+        <div class="reflection-grid">
+
+            <div>
+                <h3>What went well</h3>
+                <ul id="feedback-strengths"></ul>
+            </div>
+
+            <div>
+                <h3>What to improve</h3>
+                <ul id="feedback-improvements"></ul>
+            </div>
+
+        </div>
+
+        <div class="feedback-summary">
+            <h3>Overall reflection</h3>
+            <p id="feedback-summary"></p>
+        </div>
+
+        <p id="feedback-disclaimer"
+           class="input-hint">
+        </p>
+
+    </section>
+
+</main>
+
+<footer class="site-footer">
+    <span>CareSim AI · Educational prototype</span>
+    <span>Fictional scenario · Not a clinical assessment</span>
+</footer>
+
+</body>
+</html>
