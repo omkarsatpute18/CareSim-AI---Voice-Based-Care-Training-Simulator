@@ -1,16 +1,18 @@
-﻿"""Persistent session management for CareSim AI."""
+﻿"""Persistent and concurrency-safe session management for CareSim AI."""
 
 from datetime import datetime, timezone
 from threading import RLock
 
 from app.config import settings
 from app.persona import INITIAL_GREETING
+
 from app.schemas import (
     ConversationMessage,
     MessageRole,
     SessionStatus,
     TrainingSession,
 )
+
 from app.session_storage import (
     SessionStorage,
     MemorySessionStorage,
@@ -26,9 +28,20 @@ class SessionStateError(RuntimeError):
     """Session cannot perform the requested operation."""
 
 
-class SessionManager:
+class SessionConflictError(SessionStateError):
+    """Session was modified by another request."""
 
-    def __init__(self, storage: SessionStorage | None = None):
+
+class SessionManager:
+    """Manage session lifecycle and atomic state transitions."""
+
+    MAX_UPDATE_ATTEMPTS = 3
+
+    def __init__(
+        self,
+        storage: SessionStorage | None = None,
+    ):
+
         self.storage = (
             storage
             if storage is not None
@@ -38,16 +51,62 @@ class SessionManager:
         self._lock = RLock()
 
     def _now(self):
+
         return datetime.now(timezone.utc)
 
     def _is_expired(self, session):
+
         elapsed = (
             self._now() - session.updated_at
         ).total_seconds()
 
         return elapsed >= settings.session_ttl_seconds
 
+    def _commit(
+        self,
+        session: TrainingSession,
+        expected_revision: int,
+    ) -> TrainingSession:
+        """Persist an existing session using an atomic update."""
+
+        if session.revision != expected_revision:
+
+            raise SessionConflictError(
+                "Session revision has changed."
+            )
+
+        updated = session.model_copy(deep=True)
+
+        updated.revision = expected_revision + 1
+
+        updated.updated_at = self._now()
+
+        success = self.storage.compare_and_set(
+            updated,
+            expected_revision=expected_revision,
+        )
+
+        if not success:
+
+            current = self.storage.get(
+                session.session_id
+            )
+
+            if current is None:
+
+                raise SessionNotFoundError(
+                    "Session not found or expired."
+                )
+
+            raise SessionConflictError(
+                "Session was modified by another request. "
+                "Please refresh the session state."
+            )
+
+        return updated
+
     def create_session(self) -> TrainingSession:
+        """Create a new training session."""
 
         with self._lock:
 
@@ -60,6 +119,9 @@ class SessionManager:
                 )
             )
 
+            # Unconditional save is used only for creation.
+            # Existing sessions must use atomic updates.
+
             self.storage.save(session)
 
             return session
@@ -68,19 +130,22 @@ class SessionManager:
         self,
         session_id: str,
     ) -> TrainingSession:
+        """Retrieve the latest available session snapshot."""
 
         with self._lock:
 
             session = self.storage.get(session_id)
 
             if session is None:
+
                 raise SessionNotFoundError(
                     "Session not found."
                 )
 
             if self._is_expired(session):
 
-                self.storage.delete(session_id)
+                # Redis handles physical expiration using TTL.
+                # Avoid deleting based on a potentially stale read.
 
                 raise SessionNotFoundError(
                     "Session expired."
@@ -92,6 +157,7 @@ class SessionManager:
         self,
         session: TrainingSession,
     ) -> TrainingSession:
+        """Save an existing session without overwriting newer data."""
 
         with self._lock:
 
@@ -100,31 +166,40 @@ class SessionManager:
             )
 
             if current.status != session.status:
+
                 raise SessionStateError(
                     "Session status has changed."
                 )
 
-            session.updated_at = self._now()
+            if current.revision != session.revision:
 
-            self.storage.save(session)
+                raise SessionConflictError(
+                    "Cannot save an outdated session."
+                )
 
-            return session
+            return self._commit(
+                session,
+                expected_revision=session.revision,
+            )
 
     def ensure_active(
         self,
         session_id: str,
     ) -> TrainingSession:
+        """Validate whether a session can accept another turn."""
 
         with self._lock:
 
             session = self.get_session(session_id)
 
             if session.status != SessionStatus.ACTIVE:
+
                 raise SessionStateError(
                     "Session is not active."
                 )
 
             if session.turn_count >= settings.max_session_turns:
+
                 raise SessionStateError(
                     "Session turn limit reached."
                 )
@@ -139,23 +214,44 @@ class SessionManager:
         input_tokens: int = 0,
         output_tokens: int = 0,
         resident_state=None,
+        expected_revision: int | None = None,
     ) -> TrainingSession:
+        """Atomically persist a complete conversation turn."""
 
         with self._lock:
 
             session = self.ensure_active(session_id)
 
+            if (
+                expected_revision is not None
+                and session.revision != expected_revision
+            ):
+
+                raise SessionConflictError(
+                    "Conversation state has changed. "
+                    "The outdated response was discarded."
+                )
+
             if not student_message.strip():
+
                 raise ValueError(
                     "Student message cannot be empty."
                 )
 
             if len(student_message) > settings.max_message_length:
+
                 raise ValueError(
                     "Student message is too long."
                 )
 
+            if not margaret_reply.strip():
+
+                raise ValueError(
+                    "Margaret's response cannot be empty."
+                )
+
             if input_tokens < 0 or output_tokens < 0:
+
                 raise ValueError(
                     "Token counts cannot be negative."
                 )
@@ -177,39 +273,51 @@ class SessionManager:
             session.turn_count += 1
 
             session.token_usage.input_tokens += input_tokens
+
             session.token_usage.output_tokens += output_tokens
 
             if resident_state is not None:
-                session.resident_state = resident_state
 
-            session.updated_at = self._now()
+                session.resident_state = (
+                    resident_state.model_copy(deep=True)
+                )
 
-            self.storage.save(session)
+            return self._commit(
+                session,
+                expected_revision=session.revision,
+            )
 
-            return session
+    @staticmethod
+    def history_from_session(
+        session: TrainingSession,
+    ) -> list[dict[str, str]]:
+        """Build model history from a consistent session snapshot."""
+
+        role_mapping = {
+            MessageRole.STUDENT: "user",
+            MessageRole.MARGARET: "assistant",
+        }
+
+        return [
+            {
+                "role": role_mapping[message.role],
+                "content": message.content,
+            }
+            for message in session.history
+            if message.role in role_mapping
+        ]
 
     def get_llm_history(
         self,
         session_id: str,
     ) -> list[dict[str, str]]:
+        """Retrieve conversation history in model-compatible format."""
 
         with self._lock:
 
             session = self.get_session(session_id)
 
-            role_mapping = {
-                MessageRole.STUDENT: "user",
-                MessageRole.MARGARET: "assistant",
-            }
-
-            return [
-                {
-                    "role": role_mapping[message.role],
-                    "content": message.content,
-                }
-                for message in session.history
-                if message.role in role_mapping
-            ]
+            return self.history_from_session(session)
 
     def pause_session(
         self,
@@ -217,53 +325,87 @@ class SessionManager:
         input_tokens: int = 0,
         output_tokens: int = 0,
     ) -> TrainingSession:
+        """Atomically pause a session with bounded conflict retries."""
+
+        if input_tokens < 0 or output_tokens < 0:
+
+            raise ValueError(
+                "Token counts cannot be negative."
+            )
 
         with self._lock:
 
-            session = self.get_session(session_id)
+            for _ in range(self.MAX_UPDATE_ATTEMPTS):
 
-            if session.status == SessionStatus.COMPLETED:
-                raise SessionStateError(
-                    "Session already completed."
-                )
+                session = self.get_session(session_id)
 
-            session.status = SessionStatus.PAUSED
+                if session.status == SessionStatus.COMPLETED:
 
-            session.token_usage.input_tokens += input_tokens
-            session.token_usage.output_tokens += output_tokens
+                    raise SessionStateError(
+                        "Session already completed."
+                    )
 
-            session.updated_at = self._now()
+                if session.status == SessionStatus.PAUSED:
 
-            self.storage.save(session)
+                    return session
 
-            return session
+                session.status = SessionStatus.PAUSED
+
+                session.token_usage.input_tokens += input_tokens
+
+                session.token_usage.output_tokens += output_tokens
+
+                try:
+
+                    return self._commit(
+                        session,
+                        expected_revision=session.revision,
+                    )
+
+                except SessionConflictError:
+
+                    # Another request changed the session.
+                    # Retrieve the latest state and retry the pause.
+
+                    continue
+
+            raise SessionConflictError(
+                "The session could not be paused because "
+                "of concurrent updates. Please retry."
+            )
 
     def complete_session(
         self,
         session_id: str,
     ) -> TrainingSession:
+        """Complete an active session without reversing a safety pause."""
 
         with self._lock:
 
             session = self.get_session(session_id)
 
             if session.status == SessionStatus.PAUSED:
+
                 raise SessionStateError(
                     "Paused sessions cannot be completed."
                 )
 
+            if session.status == SessionStatus.COMPLETED:
+
+                return session
+
             session.status = SessionStatus.COMPLETED
 
-            session.updated_at = self._now()
-
-            self.storage.save(session)
-
-            return session
+            return self._commit(
+                session,
+                expected_revision=session.revision,
+            )
 
     def delete_session(
         self,
         session_id: str,
     ) -> bool:
+        """Delete the stored session."""
 
         with self._lock:
 
