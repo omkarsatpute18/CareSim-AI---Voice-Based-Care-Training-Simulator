@@ -59,6 +59,28 @@ Requirements:
 - Provide at most three strengths and three improvements.
 - Acknowledge limitations when evidence is insufficient.
 
+STRICT EVIDENCE REQUIREMENTS:
+
+- Evaluate only actions and statements explicitly
+  demonstrated in the transcript.
+
+- Do not assume that privacy was maintained merely
+  because the conversation does not mention a public setting.
+
+- Do not claim that physical care activities occurred
+  unless explicitly established in the transcript.
+
+- Do not infer emotional distress without supporting
+  dialogue evidence.
+
+- Distinguish between offering an item and offering
+  the resident a meaningful choice.
+
+- If privacy, consent or dignity-related practices
+  were not demonstrated, acknowledge the missing evidence.
+
+- Do not invent positive or negative outcomes.
+
 Return only a valid JSON object:
 
 {

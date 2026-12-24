@@ -80,6 +80,8 @@ class TrainingSession(BaseModel):
         default_factory=lambda: datetime.now(timezone.utc)
     )
 
+    feedback: "SessionFeedback | None" = None
+
 
 class ChatRequest(BaseModel):
     session_id: str
@@ -112,13 +114,21 @@ class FeedbackCategory(BaseModel):
 
 
 class SessionFeedback(BaseModel):
+
     communication: FeedbackCategory
     consent: FeedbackCategory
     dignity: FeedbackCategory
+
     strengths: list[str] = Field(default_factory=list)
     improvements: list[str] = Field(default_factory=list)
+
     summary: str
+
     disclaimer: str = (
         "AI-generated formative feedback. "
         "Not a clinical competency assessment."
     )
+    
+
+
+TrainingSession.model_rebuild()
