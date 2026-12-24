@@ -25,6 +25,7 @@ from app.session_manager import (
     SessionStateError,
     SessionConflictError,
 )
+from app.security_middleware import SecurityMiddleware
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -35,7 +36,9 @@ app = FastAPI(
     description="Voice-based educational care-training simulator.",
     version="1.0.0",
 )
+settings.validate_security()
 
+app.add_middleware(SecurityMiddleware)
 
 app.mount(
     "/static",
