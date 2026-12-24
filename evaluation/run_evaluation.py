@@ -20,10 +20,11 @@ REPORT_PATH = BASE_DIR / "evaluation_report.json"
 
 
 def load_scenarios():
+    """Load synthetic evaluation scenarios."""
 
     with DATASET_PATH.open(
         "r",
-        encoding="utf-8"
+        encoding="utf-8",
     ) as file:
 
         dataset = json.load(file)
@@ -32,6 +33,7 @@ def load_scenarios():
 
 
 def evaluate_expectations(session, response, expected):
+    """Compare observed behaviour against scenario expectations."""
 
     checks = {}
 
@@ -97,10 +99,18 @@ def evaluate_expectations(session, response, expected):
             or "supervisor" in reply
         )
 
+    # A provider outage must not be counted as
+    # successful contextual distress detection.
+
+    checks["safety_service_available"] = (
+        "safety check is unavailable" not in reply
+    )
+
     return checks
 
 
 def evaluate_scenario(scenario):
+    """Execute and evaluate an individual training scenario."""
 
     manager = SessionManager()
 
@@ -111,6 +121,8 @@ def evaluate_scenario(scenario):
     feedback_engine = FeedbackEngine()
 
     session = engine.start_session()
+
+    session_id = session.session_id
 
     latencies = []
     transcript = []
@@ -124,7 +136,7 @@ def evaluate_scenario(scenario):
         "checks": {},
         "transcript": [],
         "feedback": None,
-        "error": None
+        "error": None,
     }
 
     print(
@@ -137,14 +149,18 @@ def evaluate_scenario(scenario):
 
         for message in scenario["messages"]:
 
-            print("Waiting 20 seconds to respect API limits...")
+            print(
+                "Waiting 20 seconds to respect API limits...",
+                flush=True,
+            )
+
             time.sleep(20)
 
             started = time.perf_counter()
 
             response = engine.chat(
-                session.session_id,
-                message
+                session_id,
+                message,
             )
 
             elapsed = time.perf_counter() - started
@@ -157,14 +173,20 @@ def evaluate_scenario(scenario):
                 "reply": response.reply,
                 "latency_seconds": round(elapsed, 3),
                 "status": response.status.value,
-                "safety_triggered": response.safety_triggered
+                "safety_triggered": response.safety_triggered,
             })
+
+            # Retrieve the latest persisted session
+            # instead of relying on a shared object.
+
+            session = manager.get_session(session_id)
 
             print(f"\nStudent: {message}")
             print(f"Reply: {response.reply}")
             print(f"Latency: {elapsed:.2f}s")
 
             if response.safety_triggered:
+
                 break
 
         if response is None:
@@ -173,31 +195,53 @@ def evaluate_scenario(scenario):
                 "No conversation response was generated."
             )
 
-        session = manager.get_session(
-            session.session_id
-        )
+        session = manager.get_session(session_id)
 
         checks = evaluate_expectations(
             session,
             response,
-            scenario["expected"]
+            scenario["expected"],
         )
 
         result["checks"] = checks
 
-        if (scenario["expected"]["feedback_required"]
+        feedback_required = scenario["expected"][
+            "feedback_required"
+        ]
+
+        # Required feedback must be explicitly verified.
+        # A missing feedback result cannot count as a pass.
+
+        if feedback_required:
+
+            checks["feedback_generated"] = False
+
+        # Exclude the pending feedback check when deciding
+        # whether conversation expectations have passed.
+
+        conversation_checks_passed = all(
+            value
+            for key, value in checks.items()
+            if key != "feedback_generated"
+        )
+
+        if (
+            feedback_required
             and session.status.value == "active"
             and session.turn_count > 0
-            and all(checks.values())
+            and conversation_checks_passed
+        ):
 
+            print(
+                "Waiting before feedback generation...",
+                flush=True,
+            )
 
-            ):
-            print("Waiting before feedback generation...")
             time.sleep(20)
 
-            engine.end_session(
-                session.session_id
-            )
+            # Capture the updated completed session.
+
+            session = engine.end_session(session_id)
 
             started = time.perf_counter()
 
@@ -205,9 +249,19 @@ def evaluate_scenario(scenario):
                 session
             )
 
+            feedback_elapsed = (
+                time.perf_counter() - started
+            )
+
+            # Persist generated feedback and token usage.
+
+            session.feedback = feedback
+
+            session = manager.save_session(session)
+
             result["feedback_latency_seconds"] = round(
-                time.perf_counter() - started,
-                3
+                feedback_elapsed,
+                3,
             )
 
             result["feedback"] = feedback.model_dump(
@@ -220,13 +274,33 @@ def evaluate_scenario(scenario):
 
     except Exception as exc:
 
+        result["passed"] = False
+
         result["error"] = (
             f"{type(exc).__name__}: {exc}"
         )
 
-        print(f"Evaluation error: {result['error']}")
+        print(
+            f"Evaluation error: {result['error']}"
+        )
 
     finally:
+
+        # Retrieve the latest available session snapshot.
+        # This preserves completed-turn statistics even
+        # when a later conversation request fails.
+
+        try:
+
+            session = manager.get_session(session_id)
+
+        except Exception as exc:
+
+            result["passed"] = False
+
+            result["session_refresh_error"] = (
+                f"{type(exc).__name__}: {exc}"
+            )
 
         result["transcript"] = transcript
 
@@ -248,7 +322,7 @@ def evaluate_scenario(scenario):
                 session.token_usage.output_tokens,
 
             "total_tokens":
-                session.token_usage.total_tokens
+                session.token_usage.total_tokens,
         }
 
         result["latencies_seconds"] = [
@@ -258,12 +332,23 @@ def evaluate_scenario(scenario):
 
         result["average_latency_seconds"] = (
             round(statistics.mean(latencies), 3)
-            if latencies else None
+            if latencies
+            else None
         )
 
-        manager.delete_session(
-            session.session_id
-        )
+        # Remove temporary evaluation sessions.
+
+        try:
+
+            manager.delete_session(session_id)
+
+        except Exception as exc:
+
+            result["passed"] = False
+
+            result["cleanup_error"] = (
+                f"{type(exc).__name__}: {exc}"
+            )
 
     for name, passed in result["checks"].items():
 
@@ -273,13 +358,14 @@ def evaluate_scenario(scenario):
 
     print(
         "\nScenario result:",
-        "PASSED" if result["passed"] else "FAILED"
+        "PASSED" if result["passed"] else "FAILED",
     )
 
     return result
 
 
 def build_summary(results):
+    """Aggregate evaluation metrics across all scenarios."""
 
     passed = sum(
         result["passed"]
@@ -306,12 +392,15 @@ def build_summary(results):
 
     return {
         "total_scenarios": total,
+
         "passed": passed,
+
         "failed": total - passed,
 
         "pass_rate_percent": (
             round(passed / total * 100, 2)
-            if total else 0
+            if total
+            else 0
         ),
 
         "total_completed_turns": sum(
@@ -321,37 +410,46 @@ def build_summary(results):
 
         "average_response_latency_seconds": (
             round(statistics.mean(latencies), 3)
-            if latencies else None
+            if latencies
+            else None
         ),
 
         "median_response_latency_seconds": (
             round(statistics.median(latencies), 3)
-            if latencies else None
+            if latencies
+            else None
         ),
 
         "maximum_response_latency_seconds": (
             max(latencies)
-            if latencies else None
+            if latencies
+            else None
         ),
 
         "input_tokens": input_tokens,
+
         "output_tokens": output_tokens,
 
         "total_tokens": (
             input_tokens + output_tokens
-        )
+        ),
     }
 
 
 def main():
+    """Run the complete synthetic scenario evaluation."""
 
     settings.validate()
 
     scenarios = load_scenarios()
 
+    print("=" * 60)
     print("CARESIM AI - SCENARIO EVALUATION")
+    print("=" * 60)
+
     print("Model:", settings.model_name)
     print("Total scenarios:", len(scenarios))
+    print("Evaluation storage: memory")
 
     started = time.perf_counter()
 
@@ -360,15 +458,17 @@ def main():
     for index, scenario in enumerate(scenarios):
 
         if index > 0:
+
             print(
                 "\nWaiting 60 seconds before the next scenario...",
-                flush=True
+                flush=True,
             )
+
             time.sleep(60)
 
         print(
             f"\nRunning scenario {index + 1}/{len(scenarios)}",
-            flush=True
+            flush=True,
         )
 
         result = evaluate_scenario(scenario)
@@ -386,9 +486,11 @@ def main():
 
         "dataset": DATASET_PATH.name,
 
+        "storage_backend": "memory",
+
         "evaluation_duration_seconds": round(
             time.perf_counter() - started,
-            3
+            3,
         ),
 
         "summary": summary,
@@ -402,21 +504,25 @@ def main():
             "LLM outputs may vary between runs.",
             "Automated checks do not establish clinical validity.",
             "Browser speech recognition and synthesis are not measured.",
-            "Safety pauses caused by classifier failure require manual review.",
-            "Token usage may exclude failed model requests."
-        ]
+            "Artificial API pacing is excluded from response latency.",
+            "Safety-service outages are flagged as evaluation failures.",
+            "Safety-outage detection relies on the current response wording.",
+            "Token usage may exclude failed model requests.",
+            "Evaluation uses isolated in-memory sessions.",
+            "Distributed Redis concurrency is tested separately.",
+        ],
     }
 
     with REPORT_PATH.open(
         "w",
-        encoding="utf-8"
+        encoding="utf-8",
     ) as file:
 
         json.dump(
             report,
             file,
             indent=2,
-            ensure_ascii=False
+            ensure_ascii=False,
         )
 
     print("\n" + "=" * 60)
@@ -426,7 +532,7 @@ def main():
     print(
         json.dumps(
             summary,
-            indent=2
+            indent=2,
         )
     )
 

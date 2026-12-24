@@ -42,7 +42,7 @@ def main():
             margaret,
         )
 
-    manager.complete_session(session.session_id)
+    session = manager.complete_session(session.session_id)
 
     engine = FeedbackEngine()
 
