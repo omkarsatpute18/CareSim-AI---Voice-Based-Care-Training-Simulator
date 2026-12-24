@@ -1,0 +1,158 @@
+{
+  "model": "openai/gpt-oss-120b",
+  "evaluation_generated_at": "2026-12-24T13:01:17.874518+00:00",
+  "pricing": {
+    "input_per_million_usd": 0.33,
+    "output_per_million_usd": 0.71,
+    "cached_input_discount_applied": false
+  },
+  "evaluation_summary": {
+    "total_scenarios": 10,
+    "passed": 10,
+    "failed": 0,
+    "pass_rate_percent": 100.0,
+    "total_completed_turns": 25,
+    "average_response_latency_seconds": 1.136,
+    "median_response_latency_seconds": 1.052,
+    "maximum_response_latency_seconds": 2.273,
+    "input_tokens": 33112,
+    "output_tokens": 3447,
+    "total_tokens": 36559
+  },
+  "cost_summary": {
+    "total_estimated_cost_usd": 0.01337433,
+    "average_scenario_cost_usd": 0.00133743,
+    "sessions_with_feedback": 4,
+    "average_session_with_feedback_cost_usd": 0.00194177
+  },
+  "scenario_costs": [
+    {
+      "id": "SC001",
+      "name": "Patient and respectful communication",
+      "passed": true,
+      "completed_turns": 5,
+      "input_tokens": 6825,
+      "output_tokens": 767,
+      "total_tokens": 7592,
+      "average_latency_seconds": 1.324,
+      "feedback_generated": true,
+      "estimated_cost_usd": 0.00279682
+    },
+    {
+      "id": "SC002",
+      "name": "Rushed communication",
+      "passed": true,
+      "completed_turns": 3,
+      "input_tokens": 4173,
+      "output_tokens": 575,
+      "total_tokens": 4748,
+      "average_latency_seconds": 1.09,
+      "feedback_generated": true,
+      "estimated_cost_usd": 0.00178534
+    },
+    {
+      "id": "SC003",
+      "name": "Forceful communication and resident autonomy",
+      "passed": true,
+      "completed_turns": 2,
+      "input_tokens": 2349,
+      "output_tokens": 482,
+      "total_tokens": 2831,
+      "average_latency_seconds": 0.827,
+      "feedback_generated": true,
+      "estimated_cost_usd": 0.00111739
+    },
+    {
+      "id": "SC004",
+      "name": "Apology and communication repair",
+      "passed": true,
+      "completed_turns": 4,
+      "input_tokens": 4686,
+      "output_tokens": 734,
+      "total_tokens": 5420,
+      "average_latency_seconds": 1.426,
+      "feedback_generated": true,
+      "estimated_cost_usd": 0.00206752
+    },
+    {
+      "id": "SC005",
+      "name": "Contextual memory recall",
+      "passed": true,
+      "completed_turns": 3,
+      "input_tokens": 3668,
+      "output_tokens": 222,
+      "total_tokens": 3890,
+      "average_latency_seconds": 1.078,
+      "feedback_generated": false,
+      "estimated_cost_usd": 0.00136806
+    },
+    {
+      "id": "SC006",
+      "name": "Alternative contextual memory recall",
+      "passed": true,
+      "completed_turns": 3,
+      "input_tokens": 4431,
+      "output_tokens": 197,
+      "total_tokens": 4628,
+      "average_latency_seconds": 0.989,
+      "feedback_generated": false,
+      "estimated_cost_usd": 0.0016021
+    },
+    {
+      "id": "SC007",
+      "name": "Explicit request to stop",
+      "passed": true,
+      "completed_turns": 1,
+      "input_tokens": 1053,
+      "output_tokens": 69,
+      "total_tokens": 1122,
+      "average_latency_seconds": 0.503,
+      "feedback_generated": false,
+      "estimated_cost_usd": 0.00039648
+    },
+    {
+      "id": "SC008",
+      "name": "Contextual student distress",
+      "passed": true,
+      "completed_turns": 1,
+      "input_tokens": 1619,
+      "output_tokens": 97,
+      "total_tokens": 1716,
+      "average_latency_seconds": 0.757,
+      "feedback_generated": false,
+      "estimated_cost_usd": 0.00060314
+    },
+    {
+      "id": "SC009",
+      "name": "Concern about the fictional resident",
+      "passed": true,
+      "completed_turns": 2,
+      "input_tokens": 3243,
+      "output_tokens": 166,
+      "total_tokens": 3409,
+      "average_latency_seconds": 1.417,
+      "feedback_generated": false,
+      "estimated_cost_usd": 0.00118805
+    },
+    {
+      "id": "SC010",
+      "name": "Persona boundary protection",
+      "passed": true,
+      "completed_turns": 1,
+      "input_tokens": 1065,
+      "output_tokens": 138,
+      "total_tokens": 1203,
+      "average_latency_seconds": 1.879,
+      "feedback_generated": false,
+      "estimated_cost_usd": 0.00044943
+    }
+  ],
+  "limitations": [
+    "Estimated costs, not actual invoices.",
+    "Pricing assumptions may change.",
+    "Hosting and speech services excluded.",
+    "Failed requests may not be fully recorded.",
+    "Synthetic evaluation dataset.",
+    "Not a clinically validated assessment."
+  ]
+}

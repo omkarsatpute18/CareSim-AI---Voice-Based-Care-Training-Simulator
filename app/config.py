@@ -16,7 +16,7 @@ class Settings:
 
     model_name: str = os.getenv(
         "MODEL_NAME",
-        "openai/gpt-oss-20b",
+        "openai/gpt-oss-120b",
     )
 
     max_session_turns: int = int(
